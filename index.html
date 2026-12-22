@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Поиск открытых стилей Dota 2</title>
+<style>
+  :root { color-scheme: dark; --bg:#15181d; --card:#1f242b; --line:#343b45; --text:#e4e7eb; --dim:#97a1ae; --ok:#7bc96f; --bad:#6b7480; --accent:#e0563f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:940px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 16px; }
+  [hidden] { display:none !important; }
+  input, button { font:inherit; color:inherit; background:#12151a; border:1px solid var(--line); border-radius:6px; padding:8px 11px; }
+  button { cursor:pointer; background:#2a313a; }
+  button:hover { border-color:var(--dim); }
+  button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  :focus-visible { outline:2px solid #fff; outline-offset:1px; }
+  .row { display:flex; gap:10px 14px; flex-wrap:wrap; align-items:center; }
+  #q { flex:1; min-width:220px; }
+  .num { width:84px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-top:16px; }
+  .dim { color:var(--dim); }
+  #items { display:grid; gap:4px; margin-top:12px; }
+  #items button { display:flex; align-items:center; gap:12px; text-align:left; background:var(--card); }
+  #items span:nth-child(2) { flex:1; }
+  img { width:60px; height:40px; object-fit:contain; }
+  h2 { font-size:18px; margin:0; }
+  fieldset { border:0; padding:0; margin:14px 0; }
+  legend { padding:0; margin-bottom:6px; color:var(--dim); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chips button { padding:4px 10px; font-size:14px; }
+  .chips button[aria-pressed=true] { border-color:var(--ok); background:#24382a; }
+  progress { width:100%; height:8px; margin-top:12px; accent-color:var(--accent); }
+  .lot { display:flex; gap:14px; align-items:center; padding:12px 0; border-top:1px solid var(--line); }
+  .lot .price { font-size:18px; font-weight:600; min-width:78px; }
+  .lot .styles { flex:1; font-size:13px; min-width:0; }
+  .open { color:var(--ok); } .locked { color:var(--bad); text-decoration:line-through; }
+  .lot a { color:#fff; background:#3d7a35; border-radius:6px; padding:7px 12px; text-decoration:none; white-space:nowrap; }
+  @media (max-width:560px) { .lot { flex-wrap:wrap; } .lot .styles { flex-basis:100%; order:5; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Поиск открытых стилей Dota 2</h1>
+  <form id="find" class="row">
+    <input id="q" aria-label="Предмет" placeholder="Название на английском или ссылка на предмет" value="Axolotl" required>
+    <button class="main">Найти предмет</button>
+  </form>
+  <div id="msg" class="dim" role="status" style="margin-top:10px"></div>
+  <div id="items"></div>
+
+  <section id="scan" class="card" hidden>
+    <h2 id="title"></h2>
+    <fieldset id="filters">
+      <legend>Какие лоты показывать</legend>
+      <div class="row">
+        <label><input type="radio" name="mode" value="all" checked> Открыты все стили</label>
+        <label><input type="radio" name="mode" value="pick"> Открыты выбранные</label>
+        <label><input type="radio" name="mode" value="min"> Открыто не меньше <input id="min" class="num" type="number" min="1" value="2" aria-label="Сколько стилей открыто"></label>
+      </div>
+      <div id="chips" class="chips"></div>
+    </fieldset>
+    <div class="row">
+      <label>Цена до, $ <input id="max" class="num" type="number" min="0" step="0.01" placeholder="любая"></label>
+      <label>Остановиться после <input id="limit" class="num" type="number" min="1" value="10" placeholder="все"> находок</label>
+      <label title="Не работает для «Открыто не меньше»"><input id="fast" type="checkbox" checked> Быстрый поиск</label>
+      <button id="go" class="main" type="button">Начать</button>
+    </div>
+    <progress id="bar" value="0" max="1" aria-label="Проверено лотов"></progress>
+    <div id="status" class="dim" role="status"></div>
+  </section>
+
+  <section id="results" class="card" hidden>
+    <h2 id="count"></h2>
+    <div id="list" style="margin-top:12px"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SHOW = 200;            // столько строк рисуем, чтобы страница не тормозила
+const PAUSE = 2500;          // пауза между страницами, мс
+const STEP = 20;              // Steam отдаёт ровно по 20 и принимает только кратные 20 позиции
+const MAX_RETRIES = 25;
+const BUSY_WAIT = 1500;      // Steam занят: обычно помогает сразу повторить
+const LIMIT_WAIT = 60000;    // Steam ограничил запросы: частые повторы, похоже, продлевают запрет
+let S = null;                // состояние текущего предмета
+const usd = c => '$' + (c / 100).toFixed(2);
+const icon = p => { const i = new Image(); i.alt = ''; if (p) i.src = `https://community.fastly.steamstatic.com/economy/image/${p}/120fx80f`; return i; };
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text ?? ''; if (cls) e.className = cls; return e; };
+
+async function api(path, params) {
+  let r;
+  try { r = await fetch(path + '?' + new URLSearchParams(params)); }
+  catch { throw new Error('Программа не отвечает. Запустите start.bat и откройте http://127.0.0.1:8570'); }
+  const data = await r.json();
+  if (!r.ok) { const e = new Error(data.error); e.limited = r.status === 429; e.retry = r.status >= 429; throw e; }
+  return data;
+}
+
+$('find').onsubmit = async ev => {
+  ev.preventDefault();
+  const text = $('q').value.trim();
+  $('items').replaceChildren();
+  const link = text.match(/\/market\/listings\/570\/([^/?#]+)/);
+  if (link) {
+    try { $('msg').textContent = ''; choose(decodeURIComponent(link[1])); }
+    catch { $('msg').textContent = 'Не удалось прочитать ссылку.'; }
+    return;
+  }
+  $('msg').textContent = 'Ищу предмет…';
+  try {
+    const items = await api('/api/search', { q: text });
+    $('msg').textContent = items.length ? 'Выберите предмет:' : 'Ничего не нашлось. Попробуйте английское название.';
+    $('items').replaceChildren(...items.map(i => {
+      const b = el('button'); b.type = 'button';
+      b.append(icon(i.icon), el('span', `${i.name} · ${i.type}`), el('span', `${i.count} шт. от ${i.price}`, 'dim'));
+      b.onclick = () => { $('items').replaceChildren(); $('msg').textContent = ''; choose(i.name); };
+      return b;
+    }));
+  } catch (e) { $('msg').textContent = e.message + (e.limited ? '. Подождите полминуты и повторите.' : ''); }
+};
+
+const fresh = () => ({ total: 0, lots: new Map(), pages: new Map(), fast: null, doneKey: null, requests: 0 });
+
+function choose(name) {
+  if (S) S.running = false;
+  S = { name, styles: [], picked: new Set(), running: false, nextAt: 0, ...fresh() };
+  $('title').textContent = name;
+  $('go').disabled = false;
+  $('scan').hidden = false; $('results').hidden = true;
+  $('bar').value = 0; $('status').textContent = '';
+  render();
+}
+
+const mode = () => document.querySelector('[name=mode]:checked').value;
+const maxCents = () => $('max').value === '' ? Infinity : Math.round(+$('max').value * 100);
+const limit = () => +$('limit').value || Infinity;
+
+function matches(lot) {
+  if (!lot.styles.length || lot.cents > maxCents()) return false;
+  const open = lot.styles.filter(s => s.open);
+  if (mode() === 'all') return open.length === lot.styles.length;
+  if (mode() === 'min') return open.length >= (+$('min').value || 1);
+  return S.picked.size > 0 && [...S.picked].every(n => open.some(s => s.name === n));
+}
+const found = () => [...S.lots.values()].filter(matches).sort((a, b) => a.cents - b.cents);
+
+function render() {
+  $('filters').disabled = $('max').disabled = $('fast').disabled = S.running;
+  $('go').textContent = S.running ? 'Остановить' : isDone() ? 'Проверить заново' : S.pages.size ? 'Продолжить' : 'Начать';
+  const cheapest = {};
+  for (const lot of S.lots.values()) for (const s of lot.styles)
+    if (s.open && !(cheapest[s.name] <= lot.cents)) cheapest[s.name] = lot.cents;
+  $('chips').replaceChildren(...S.styles.map(n => {
+    const b = el('button', `${n}: ${n in cheapest ? 'от ' + usd(cheapest[n]) : 'пока нет'}`);
+    b.type = 'button'; b.setAttribute('aria-pressed', mode() === 'pick' && S.picked.has(n));
+    b.onclick = () => {
+      if (mode() !== 'pick') { document.querySelector('[value=pick]').checked = true; S.picked.clear(); }
+      S.picked.has(n) ? S.picked.delete(n) : S.picked.add(n); render();
+    };
+    return b;
+  }));
+  if (!S.lots.size) return;
+  const lots = found();
+  $('results').hidden = false;
+  $('count').textContent = lots.length ? `Найдено: ${lots.length}, самый дешёвый ${lots[0].price}`
+    : mode() === 'pick' && !S.picked.size ? 'Выберите стили выше' : 'Подходящих лотов пока нет';
+  $('list').replaceChildren(...lots.slice(0, SHOW).map(lot => {
+    const row = el('div', '', 'lot'), st = el('div', '', 'styles'), a = el('a', 'Открыть лот');
+    lot.styles.forEach((s, i) => st.append(i ? ', ' : '', el('span', s.name, s.open ? 'open' : 'locked')));
+    a.href = lot.url; a.target = '_blank'; a.rel = 'noopener';
+    row.append(icon(lot.icon), el('div', lot.price, 'price'), st, a);
+    return row;
+  }));
+  if (lots.length > SHOW) $('list').append(el('div', `Показаны первые ${SHOW}.`, 'dim'));
+}
+
+async function wait(s, ms, label) {
+  const end = Date.now() + ms;
+  while (s.running && Date.now() < end) {
+    if (label) $('status').textContent = `${label} Повтор через ${Math.ceil((end - Date.now()) / 1000)} с`;
+    await new Promise(r => setTimeout(r, 200));
+  }
+}
+
+const STOP = new Error('stop');
+
+// Один запрос к Steam: держит паузу, повторяет при отказе, прерывается кнопкой «Остановить».
+async function ask(s, path, params) {
+  for (let tries = 1; ; tries++) {
+    await wait(s, s.nextAt - Date.now());
+    if (!s.running || S !== s) throw STOP;
+    try {
+      const data = await api(path, params);
+      if (S !== s) throw STOP;
+      s.requests++; s.nextAt = Date.now() + PAUSE;
+      return data;
+    } catch (e) {
+      if (e === STOP || S !== s) throw STOP;
+      if (!e.retry || tries >= MAX_RETRIES) throw e;
+      await wait(s, e.limited ? LIMIT_WAIT * Math.min(tries, 3) : BUSY_WAIT, e.limited ? 'Steam просит подождать.' : 'Steam занят.');
+    }
+  }
+}
+
+async function loadPage(s, start) {
+  if (s.pages.has(start)) return;
+  const page = await ask(s, '/api/page', { item: s.name, start });
+  s.total = page.total;
+  for (const lot of page.lots) {
+    s.lots.set(lot.id, lot);
+    for (const st of lot.styles) if (!s.styles.includes(st.name)) s.styles.push(st.name);
+  }
+  s.pages.set(start, page.lots.at(-1)?.cents ?? Infinity);
+  render();
+}
+
+// Что ищем: find — слова, по которым Steam находит НЕподходящие лоты, test — подходит ли лот.
+function goal() {
+  if (mode() === 'all') return { find: 'Locked', test: l => l.styles.length > 0 && l.styles.every(x => x.open) };
+  const name = S.styles.filter(n => S.picked.has(n)).at(-1);
+  return { find: `"${name.replaceAll('"', '')} Locked"`, test: l => l.styles.some(x => x.name === name && x.open) };
+}
+const hits = f => [...S.lots.values()].filter(f.test);
+const doneKey = () => [mode(), ...S.picked, $('max').value].join('|');
+
+// Быстрый поиск. Для цены p: (всего лотов до p) − (лотов с Locked до p) = открытых до p.
+// Числа Steam расходятся на 1–2 лота, поэтому они задают только порядок проверки, ничего не исключая.
+async function fastScan(s, enough) {
+  const g = goal();
+  if (s.fast?.find !== g.find) {
+    const book = await ask(s, '/api/book', { item: s.name });
+    const locked = await ask(s, '/api/page', { item: s.name, start: 0, find: g.find });
+    let sum = 0;
+    s.fast = { ...g, price: book.map(x => x[0]), upTo: book.map(x => sum += x[1]),
+      locked: locked.total, expect: s.total - locked.total, open: new Map([[-1, 0]]) };
+    s.fast.open.set(book.length - 1, s.fast.expect);
+  }
+  const f = s.fast;
+  const unusable = hits(f).length > f.expect || (!f.locked && hits(f).length < s.lots.size);
+  if (unusable) { s.fast = null; return ''; }
+  if (!f.expect) { s.doneKey = doneKey(); return 'По данным Steam, таких лотов сейчас нет. Чтобы проверить каждый лот, снимите «Быстрый поиск».'; }
+
+  const complete = () => hits(f).length >= f.expect;
+  const show = () => {
+    $('bar').max = f.expect; $('bar').value = hits(f).length;
+    $('status').textContent = `Быстрый поиск: найдено ${hits(f).length} из ${f.expect}. Запросов: ${s.requests}`;
+  };
+
+  // Сколько открытых лотов стоит не дороже уровня i; lo и hi — соседние уже известные уровни.
+  async function openUpTo(i, lo, hi) {
+    if (f.open.has(i)) return;
+    const low = f.open.get(lo), high = f.open.get(hi), n = f.upTo[i];
+    let a = Math.floor(Math.max(0, n - high - 2) / STEP), b = Math.floor(Math.max(0, Math.min(f.locked - 1, n - low + 2)) / STEP);
+    let rank = a * STEP;
+    while (a <= b) {
+      const m = Math.floor((a + b) / 2);
+      const { lots } = await ask(s, '/api/page', { item: s.name, start: m * STEP, find: f.find });
+      show();
+      const k = lots.filter(l => l.cents <= f.price[i]).length;
+      rank = m * STEP + k;
+      if (k && k < lots.length) break;
+      if (k) a = m + 1; else b = m - 1;
+    }
+    f.open.set(i, Math.min(high, Math.max(low, n - rank)));
+  }
+
+  // Проверяет уровни (lo, hi] от дешёвых к дорогим. true — можно заканчивать.
+  async function explore(lo, hi) {
+    const need = f.open.get(hi) - f.open.get(lo);
+    if (need <= 0) return false;
+    const from = f.upTo[lo] ?? 0, to = f.upTo[hi];
+    const starts = [];
+    for (let p = Math.floor(Math.max(0, from - 2) / STEP) * STEP; p <= Math.min(s.total - 1, to + 1); p += STEP)
+      if (!s.pages.has(p)) starts.push(p);
+    if (hi === lo + 1 || starts.length <= 2) {
+      const here = () => hits(f).filter(l => l.cents > (f.price[lo] ?? 0) && l.cents <= f.price[hi]).length;
+      for (const p of starts) {
+        if (here() >= need) break;
+        await loadPage(s, p); show();
+        if (complete() || enough()) return true;
+      }
+      return false;
+    }
+    let mid = lo + 1;
+    for (let i = lo + 1; i < hi; i++) if (Math.abs(f.upTo[i] - (from + to) / 2) < Math.abs(f.upTo[mid] - (from + to) / 2)) mid = i;
+    await openUpTo(mid, lo, hi);
+    return await explore(lo, mid) || explore(mid, hi);
+  }
+
+  show();
+  const top = f.price.findLastIndex(p => p <= maxCents());
+  if (top < 0) return 'Дешевле этой цены лотов нет.';
+  await openUpTo(top, Math.max(-1, ...[...f.open.keys()].filter(k => k < top)), Math.min(...[...f.open.keys()].filter(k => k > top)));
+  await explore(-1, top);
+  if (complete()) { s.doneKey = doneKey(); return `Найдены все ${f.expect}.`; }
+  return enough() ? 'Нужное число лотов найдено.' : '';
+}
+
+async function run(s, enough) {
+  await loadPage(s, 0);
+  if (!s.lots.size) return 'Лотов нет.';
+  if (!s.styles.length) return 'У этого предмета нет стилей.';
+  if (mode() === 'pick' && !s.picked.size) return 'Выберите стили выше и нажмите «Продолжить».';
+  if (enough()) return 'Нужное число лотов найдено.';
+  s.fast = $('fast').checked && mode() !== 'min' ? s.fast : null;
+  if ($('fast').checked && mode() !== 'min') {
+    const text = await fastScan(s, enough);
+    if (text) return text;
+  }
+  const f = s.fast;
+  for (let start = 0; start < s.total; start += STEP) {
+    const fresh = !s.pages.has(start);
+    await loadPage(s, start);
+    if (f && hits(f).length >= f.expect) { s.doneKey = doneKey(); return `Найдены все ${f.expect}.`; }
+    if (s.pages.get(start) > maxCents()) { s.doneKey = doneKey(); return 'Дальше только лоты дороже вашей цены.'; }
+    if (!fresh) continue;
+    if (enough()) return 'Нужное число лотов найдено.';
+    const all = Math.ceil(s.total / STEP), left = Math.ceil((all - s.pages.size) * (PAUSE + 700) / 60000);
+    $('bar').max = all; $('bar').value = s.pages.size;
+    $('status').textContent = (f ? `Найдено ${hits(f).length} из ${f.expect}, проверяю остальные страницы: ` : 'Проверено страниц: ')
+      + `${s.pages.size} из ${all}. Осталось до ${left} мин`;
+  }
+  s.doneKey = '*';
+  return 'Проверены все страницы.' + (f ? ` Найдено ${hits(f).length} из ${f.expect}: остальные могли купить или сдвинуть во время поиска.` : '');
+}
+
+const isDone = () => S.doneKey === '*' || S.doneKey === doneKey();
+
+async function scan() {
+  const s = S;
+  if (isDone()) Object.assign(s, fresh());
+  s.running = true;
+  const before = found().length;   // «Продолжить» ищет следующую порцию находок
+  let text;
+  render();
+  try { text = await run(s, () => found().length - before >= limit()); }
+  catch (e) { text = e === STOP ? 'Остановлено.' : `Поиск остановлен. ${e.message}`; }
+  if (S !== s) return;
+  s.running = false;
+  $('go').disabled = false;
+  $('status').textContent = `${text} Запросов к Steam: ${s.requests}.`;
+  render();
+}
+
+$('go').onclick = () => { if (S.running) { S.running = false; $('go').disabled = true; } else scan(); };
+document.querySelectorAll('[name=mode], #min, #max').forEach(i => i.addEventListener('input', () => S && render()));
+</script>
+</body>
+</html>
