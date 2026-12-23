@@ -1,4 +1,4 @@
-"""Поиск лотов Dota 2 с открытыми стилями на торговой площадке Steam.
+"""Поиск на торговой площадке Steam: открытые стили в Dota 2 и номера паттернов в CS2.
 
 Запуск: python app.py  (сторонние библиотеки не нужны)
 Программа только читает публичные данные: вход в Steam не нужен, покупок она не делает.
@@ -14,7 +14,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-APPID = 570
+DOTA, CS = 570, 730
+PATTERN, FLOAT = 1, 2  # номера свойств предмета CS2
 PORT = 8570
 MIN_GAP = 1.0  # минимум секунд между запросами к Steam
 MARKET_URL = "https://steamcommunity.com/market/"
@@ -26,9 +27,10 @@ _last_request = 0.0
 
 
 class SteamError(Exception):
-    def __init__(self, message, limited=False):
-        super().__init__(message)
-        self.limited = limited
+    """code: limited (ограничил запросы), busy (занят) или network (нет связи). Текст пишет страница."""
+    def __init__(self, code, detail):
+        super().__init__(detail)
+        self.code = code
 
 
 def steam_query(method, *params, path="actions"):
@@ -46,14 +48,16 @@ def steam_query(method, *params, path="actions"):
             with urllib.request.urlopen(request, timeout=30) as response:
                 data = json.load(response)["data"]
         except urllib.error.HTTPError as e:
-            raise SteamError(f"Steam ответил HTTP {e.code}", limited=e.code == 429) from e
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise SteamError(f"Не удалось получить данные Steam: {e}") from e
+            raise SteamError("limited" if e.code == 429 else "busy", f"HTTP {e.code}") from e
+        except OSError as e:
+            raise SteamError("network", str(e)) from e
+        except (ValueError, KeyError, TypeError) as e:
+            raise SteamError("busy", str(e)) from e
         finally:
             _last_request = time.monotonic()
     code = data.get("eResult", data.get("success")) if isinstance(data, dict) else None
     if code != 1:  # у списка цен вместо кода приходит success: true, а True == 1
-        raise SteamError(f"Steam ответил кодом {code}", limited=code == 84)
+        raise SteamError("limited" if code == 84 else "busy", f"Steam: {code}")
     return data
 
 
@@ -74,41 +78,71 @@ def parse_styles(descriptions):
     return styles
 
 
-def search_items(text):
+def search_items(app, text):
     data = steam_query("Search", {
-        "appid": APPID, "strQuery": text, "start": 0, "count": 20, "filters": {}})
-    return [{
-        "name": r["strHash"],
-        "count": r["cSellOrders"],
-        "price": r["strMinSellSubtotal"],
-        "type": r["asset_description"].get("type", ""),
-        "icon": r["asset_description"].get("icon_url", ""),
-    } for r in data.get("results", [])]
+        "appid": app, "strQuery": text, "start": 0, "count": 20, "filters": {}})
+    items = []
+    for r in data.get("results", []):
+        d = r["asset_description"]
+        group = d.get("market_bucket_group_id")  # в CS2 все степени износа лежат в одной группе
+        items.append({
+            "id": group or r["strHash"],
+            "name": d.get("market_bucket_group_name") if group else r["strHash"],
+            "count": r["cSellOrders"],
+            "price": r["strMinSellSubtotal"],
+            "type": d.get("type", ""),
+            "icon": d.get("icon_url", ""),
+        })
+    return items
 
 
-def load_book(item):
+def load_book(app, item):
     """Список [цена в центах, число лотов] от дешёвых к дорогим."""
-    flat = steam_query("Load", APPID, item, path="orderbook")["data"]["rgCompactSellOrders"]
+    flat = steam_query("Load", app, item, path="orderbook")["data"]["rgCompactSellOrders"]
     return sorted(zip(flat[::2], flat[1::2]))
 
 
-def load_page(item, start, find=""):
-    """20 лотов с позиции start; find оставляет лоты, в описании которых есть эти слова."""
-    query = {"appid": APPID, "strItemName": item, "start": start,
+def load_page(app, item, start, find="", patterns=None):
+    """20 лотов с позиции start.
+
+    find оставляет лоты, в описании которых есть эти слова; patterns = (от, до) оставляет номера паттернов CS2.
+    """
+    query = {"appid": app, "strItemName": item, "start": start,
              "filters": {}, "accessoryFilters": {}, "propertyFilters": {}}
     if find:
         query["strQuery"] = find
+    if patterns:
+        query["propertyFilters"][PATTERN] = {
+            "property_id": PATTERN, "int_min": str(patterns[0]), "int_max": str(patterns[1])}
     data = steam_query("QueryListingsForItem", query)
-    base = f"https://steamcommunity.com/market/listings/{APPID}/{urllib.parse.quote(item, safe='')}"
-    lots = [{
-        "id": l["listingid"],
-        "cents": l["unPrice"] + l["unFee"],
-        "price": l["strSubtotal"],
-        "icon": l["description"].get("icon_url", ""),
-        "styles": parse_styles(l["description"].get("descriptions")),
-        "url": f"{base}?detail={l['listingid']}",
-    } for l in data.get("listings", [])]
+    base = f"https://steamcommunity.com/market/listings/{app}/{urllib.parse.quote(item, safe='')}"
+    lots = []
+    for l in data.get("listings", []):
+        d = l["description"]
+        lot = {
+            "id": l["listingid"],
+            "cents": l["unPrice"] + l["unFee"],
+            "price": l["strSubtotal"],
+            "icon": d.get("icon_url", ""),
+            "url": f"{base}?detail={l['listingid']}",
+        }
+        if app == CS:
+            props = {p["propertyid"]: p for p in l["asset"].get("asset_properties", [])}
+            pattern = props.get(PATTERN, {}).get("int_value")
+            lot["name"] = d.get("market_hash_name", "")
+            lot["pattern"] = None if pattern is None else int(pattern)
+            lot["float"] = props.get(FLOAT, {}).get("float_value")
+        else:
+            lot["styles"] = parse_styles(d.get("descriptions"))
+        lots.append(lot)
     return {"total": data.get("total_count", 0), "lots": lots}
+
+
+def game(args):
+    app = int(args["app"])
+    if app not in (DOTA, CS):
+        raise ValueError(f"app={app}")
+    return app
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -119,16 +153,18 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/":
                 return self.reply(200, INDEX.read_bytes(), "text/html; charset=utf-8")
             if url.path == "/api/search":
-                return self.reply_json(200, search_items(args["q"]))
-            if url.path == "/api/page":
-                return self.reply_json(200, load_page(args["item"], int(args.get("start", 0)), args.get("find", "")))
+                return self.reply_json(200, search_items(game(args), args["q"]))
             if url.path == "/api/book":
-                return self.reply_json(200, load_book(args["item"]))
-            self.reply_json(404, {"error": "Нет такой страницы"})
+                return self.reply_json(200, load_book(game(args), args["item"]))
+            if url.path == "/api/page":
+                patterns = (int(args["from"]), int(args["to"])) if "from" in args else None
+                return self.reply_json(200, load_page(
+                    game(args), args["item"], int(args.get("start", 0)), args.get("find", ""), patterns))
+            self.reply_json(404, {"error": "bad", "detail": url.path})
         except SteamError as e:
-            self.reply_json(429 if e.limited else 502, {"error": str(e)})
+            self.reply_json(429 if e.code == "limited" else 502, {"error": e.code, "detail": str(e)})
         except (KeyError, ValueError) as e:
-            self.reply_json(400, {"error": f"Неверный запрос: {e}"})
+            self.reply_json(400, {"error": "bad", "detail": str(e)})
 
     def reply_json(self, status, data):
         self.reply(status, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
