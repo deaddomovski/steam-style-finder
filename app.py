@@ -4,6 +4,7 @@
 Программа только читает публичные данные: вход в Steam не нужен, покупок она не делает.
 """
 import json
+import re
 import sys
 import threading
 import time
@@ -33,14 +34,15 @@ class SteamError(Exception):
         self.code = code
 
 
-def steam_query(method, *params, path="actions"):
+def steam_query(method, *params, path="actions", language="english"):
     """Вызывает тот же метод, которым пользуется страница маркета."""
     global _last_request
     url = MARKET_URL + path + "?" + urllib.parse.urlencode({"q": method, "qp": json.dumps(params)})
     request = urllib.request.Request(url, headers={
         "x-valve-request-type": "queryAction",
         "User-Agent": "Mozilla/5.0",
-        "Accept-Language": "en",  # пометка (Locked) есть именно в английском описании
+        "Accept-Language": {"ukrainian": "uk", "russian": "ru"}.get(language, "en"),  # без него Steam отвечает 429
+        "Cookie": f"Steam_Language={language}",  # пометка (Locked) есть только в английском описании
     })
     with _gate:
         time.sleep(max(0.0, _last_request + MIN_GAP - time.monotonic()))
@@ -78,21 +80,74 @@ def parse_styles(descriptions):
     return styles
 
 
+LOOKALIKE = str.maketrans("АВЕКМНОРСТУХІ", "ABEKMHOPCTYXI")  # кириллица, похожая на латиницу
+
+
+def search_queries(text):
+    """Пары (язык, запрос): местные названия Steam находит только на своём языке и без оружия с чертой."""
+    text = re.sub(r"\s*\([^)]*\)\s*$", "", text).strip()
+    _, bar, skin = (x.strip() for x in text.partition("|"))
+    plain = " ".join(text.replace("|", " ").split())
+    if not re.search("[а-яёіїєґ]", text, re.I):
+        return [("english", plain)]
+    latin = plain.upper().translate(LOOKALIKE)
+    if not re.search("[А-ЯЁЇЄҐ]", latin):  # «АК-47», набранное кириллицей
+        return [("english", latin)]
+    if re.search("[іїєґ]", text, re.I):
+        languages = ["ukrainian"]
+    elif re.search("[ыэъё]", text, re.I):
+        languages = ["russian"]
+    else:
+        languages = ["ukrainian", "russian"]
+    texts = [skin] if bar and skin else [plain]
+    first, _, rest = plain.partition(" ")
+    if not bar and rest and re.search(r"\d", first):
+        texts.append(rest)  # «М4А4 Фалак» → «Фалак»
+    return [(language, t) for t in texts for language in languages]
+
+
+def english_name(r):
+    """Название без износа и StatTrak: strHash у Steam всегда английский."""
+    if not r["asset_description"].get("market_bucket_group_id"):
+        return r["strHash"]
+    return re.sub(r"StatTrak™ |Souvenir |\s*\([^)]*\)$", "", r["strHash"])
+
+
 def search_items(app, text):
-    data = steam_query("Search", {
-        "appid": app, "strQuery": text, "start": 0, "count": 20, "filters": {}})
+    def ask(language, query):
+        return steam_query("Search", {
+            "appid": app, "strQuery": query, "start": 0, "count": 20, "filters": {}}, language=language)
+
+    latin = " ".join(text.upper().translate(LOOKALIKE).split())
+    weapon = latin.partition("|")[0].strip() if "|" in latin else latin.partition(" ")[0]
+    for language, query in search_queries(text):
+        data = ask(language, query)
+        if data.get("results"):
+            break
+    names = [english_name(r) for r in data.get("results", [])]
+    # Одна раскраска бывает на десятках скинов: если нужного оружия нет в первых 20, ищем его по-английски.
+    if language != "english" and names and "|" in names[0] and re.search(r"\d", weapon) \
+            and not any(weapon in n.upper() for n in names):
+        exact = ask("english", f"{weapon} {names[0].partition('|')[2].strip()}")
+        if exact.get("results"):
+            data, language = exact, "english"
     items = []
     for r in data.get("results", []):
         d = r["asset_description"]
         group = d.get("market_bucket_group_id")  # в CS2 все степени износа лежат в одной группе
+        english = english_name(r)
+        local = (d.get("market_bucket_group_name") if group else d.get("market_name")) or english
         items.append({
             "id": group or r["strHash"],
-            "name": d.get("market_bucket_group_name") if group else r["strHash"],
+            "name": english,
+            "local": local if language != "english" and local != english else "",
             "count": r["cSellOrders"],
             "price": r["strMinSellSubtotal"],
             "type": d.get("type", ""),
             "icon": d.get("icon_url", ""),
         })
+    if "|" in text:  # скины названного оружия показываем первыми
+        items.sort(key=lambda i: weapon not in f"{i['name']} {i['local']}".upper().translate(LOOKALIKE))
     return items
 
 

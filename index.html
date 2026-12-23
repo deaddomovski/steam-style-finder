@@ -133,7 +133,7 @@ const TEXT = {
   ru: {
     title: 'Поиск редких предметов Steam', find: 'Найти предмет', which: 'Какие лоты показывать',
     modeAll: 'Открыты все стили', modePick: 'Открыты выбранные',
-    placeholder570: 'Название на английском или ссылка на предмет', placeholder730: 'Например, AK-47 Case Hardened',
+    placeholder570: 'Название на английском, русском или украинском, либо ссылка', placeholder730: 'Например, AK-47 Case Hardened или М4А4 | Фалак',
     item: 'Предмет', patterns: 'Номера паттернов через запятую, можно диапазон',
     patternsHint: 'Номера у каждого оружия свои: 661 ценится на AK-47, но на другом скине это обычный паттерн. Всего номеров 1001: от 0 до 1000.',
     maxPrice: 'Цена до, $', floats: 'Износ (float): начало числа или диапазон',
@@ -143,7 +143,7 @@ const TEXT = {
       ['Плюсы:', 'в несколько раз меньше запросов, если нужных лотов мало', 'видно, сколько лотов нужно найти', 'сразу понятно, если таких лотов нет'],
       ['Минусы:', 'подсчёт Steam ошибается на 1–2 лота, поэтому уверенность в самой низкой цене будет после надписи «Найдены все»', 'если открытых лотов много и они дешёвые, обычный поиск не медленнее']],
     start: 'Начать', stop: 'Остановить', cancel: 'Остановить совсем', resume: 'Продолжить', again: 'Проверить заново',
-    searching: 'Ищу предмет…', choose: 'Выберите предмет:', nothing: 'Ничего не нашлось. Попробуйте английское название.',
+    searching: 'Ищу предмет…', choose: 'Выберите предмет:', nothing: 'Ничего не нашлось. Проверьте написание или попробуйте только название скина, без оружия.',
     badLink: 'Не удалось прочитать ссылку.', itemInfo: i => `${i.count} шт. от ${i.price}`,
     error: { offline: 'Программа не отвечает. Запустите start.bat и откройте http://127.0.0.1:8570', limited: 'Steam ограничил запросы. Подождите несколько минут.',
       busy: 'Steam занят, попробуйте ещё раз.', network: 'Нет связи со Steam.', bad: 'Программа не поняла запрос. Перезапустите start.bat.' },
@@ -183,7 +183,7 @@ const TEXT = {
       ['Pros:', 'several times fewer requests when matching listings are rare', 'shows how many listings there are to find', 'tells you right away if there are none'],
       ['Cons:', 'Steam’s counts can be off by 1–2 listings, so the lowest price is certain only once it says “Found all”', 'if unlocked listings are common and cheap, the normal search is just as quick']],
     start: 'Start', stop: 'Stop', cancel: 'Stop completely', resume: 'Continue', again: 'Check again',
-    searching: 'Looking for the item…', choose: 'Choose an item:', nothing: 'Nothing found. Try the English name.',
+    searching: 'Looking for the item…', choose: 'Choose an item:', nothing: 'Nothing found. Check the spelling or try the English name.',
     badLink: 'Could not read the link.', itemInfo: i => `${i.count} from ${i.price}`,
     error: { offline: 'The program is not responding. Run start.bat and open http://127.0.0.1:8570', limited: 'Steam is limiting requests. Wait a few minutes.',
       busy: 'Steam is busy, try again.', network: 'No connection to Steam.', bad: 'The program did not understand the request. Restart start.bat.' },
@@ -285,7 +285,7 @@ $('find').onsubmit = async ev => {
     say('msg', () => t(items.length ? 'choose' : 'nothing'));
     $('items').replaceChildren(...items.map(i => {
       const b = el('button'); b.type = 'button';
-      b.append(icon(i.icon), el('span', [i.name, i.type].filter(Boolean).join(' · ')), el('span', t('itemInfo', i), 'dim'));
+      b.append(icon(i.icon), el('span', [i.name, i.local, i.type].filter(Boolean).join(' · ')), el('span', t('itemInfo', i), 'dim'));
       b.onclick = () => { $('items').replaceChildren(); say('msg'); choose(i); };
       return b;
     }));
