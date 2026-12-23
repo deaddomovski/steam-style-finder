@@ -39,7 +39,7 @@
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
   .chips button { padding:4px 10px; font-size:14px; }
   .chips button[aria-pressed=true] { border-color:var(--ok); background:#24382a; }
-  #patterns { width:100%; margin-top:4px; }
+  #patterns, #floats { width:100%; margin-top:4px; }
 
   .tip { position:relative; display:inline-flex; }
   .tip > button { width:24px; height:24px; padding:0; border-radius:50%; font-size:14px; line-height:1; }
@@ -100,12 +100,15 @@
         <label for="patterns" data-t="patterns"></label>
         <input id="patterns" placeholder="661, 670, 100-120" autocomplete="off">
         <div id="presets" class="chips"></div>
-        <div class="dim small" data-t="patternsHint" style="margin-top:8px"></div>
+        <div class="dim small" data-t="patternsHint" style="margin:8px 0 16px"></div>
+        <label for="floats" data-t="floats"></label>
+        <input id="floats" placeholder="0.777, 0-0.001" autocomplete="off">
+        <div id="floatPresets" class="chips"></div>
+        <div class="dim small" data-t="floatsHint" style="margin-top:8px"></div>
       </div>
     </fieldset>
     <div class="row">
       <label><span data-t="maxPrice"></span> <input id="max" class="num" type="number" min="0" step="0.01"></label>
-      <label id="floatBox"><span data-t="maxFloat"></span> <input id="float" class="num" type="number" min="0" max="1" step="0.01"></label>
       <label><span data-t="stopAfter"></span> <input id="limit" class="num" type="number" min="1" value="10"> <span data-t="finds"></span></label>
       <span id="fastBox" class="row" style="gap:6px">
         <label><input id="fast" type="checkbox" checked> <span data-t="fast"></span></label>
@@ -133,7 +136,8 @@ const TEXT = {
     placeholder570: 'Название на английском или ссылка на предмет', placeholder730: 'Например, AK-47 Case Hardened',
     item: 'Предмет', patterns: 'Номера паттернов через запятую, можно диапазон',
     patternsHint: 'Номера у каждого оружия свои: 661 ценится на AK-47, но на другом скине это обычный паттерн. Всего номеров 1001: от 0 до 1000.',
-    maxPrice: 'Цена до, $', maxFloat: 'Float до', any: 'не важно', stopAfter: 'Остановиться после', finds: 'находок', all: 'все',
+    maxPrice: 'Цена до, $', floats: 'Износ (float): начало числа или диапазон',
+    floatsHint: '0.777 найдёт всё, что начинается с 0.777. Можно заполнить только паттерн, только износ или оба поля: тогда лот должен подойти под оба.', any: 'любая', stopAfter: 'Остановиться после', finds: 'находок', all: 'все',
     fast: 'Быстрый поиск', fastWhat: 'Что делает быстрый поиск', progress: 'Ход поиска',
     fastTip: [['Сначала узнаёт, на каких ценах есть лоты с открытыми стилями, и проверяет их первыми.'],
       ['Плюсы:', 'в несколько раз меньше запросов, если нужных лотов мало', 'видно, сколько лотов нужно найти', 'сразу понятно, если таких лотов нет'],
@@ -149,21 +153,22 @@ const TEXT = {
     fastProgress: (n, of, r) => `Быстрый поиск: найдено ${n} из ${of}. Запросов: ${r}`,
     pages: (n, of, min) => `Проверено страниц: ${n} из ${of}. Осталось до ${min} мин`,
     restPages: (h, e, n, of, min) => `Найдено ${h} из ${e}, проверяю остальные страницы: ${n} из ${of}. Осталось до ${min} мин`,
-    csProgress: (n, of) => `Проверено паттернов и диапазонов: ${n} из ${of}`,
+    csProgress: (n, of) => `Проверено значений: ${n} из ${of}`,
     stopped: 'Остановлено вами.', failed: e => `Поиск остановлен. ${e}`,
     enough: n => `Поиск остановлен: найдено ещё ${n} или больше, как вы задали. «Продолжить» найдёт следующие. Чтобы искать без остановок, очистите поле «Остановиться после».`,
-    noLots: 'Лотов нет.', noStyles: 'У этого предмета нет стилей.', noPatterns: 'У этого предмета нет паттернов.',
-    needStyle: 'Выберите стили выше и нажмите «Продолжить».', needPattern: 'Введите номера паттернов от 0 до 1000, например 661, 670 или 100-120.',
+    noLots: 'Лотов нет.', noStyles: 'У этого предмета нет стилей.', noPatterns: 'У этого предмета нет паттернов и износа.',
+    needStyle: 'Выберите стили выше и нажмите «Продолжить».', needPattern: 'Заполните паттерн или износ. Паттерн: от 0 до 1000, например 661 или 100-120. Износ: от 0 до 1, например 0.777 или 0-0.001.',
     noneOpen: 'По данным Steam, таких лотов сейчас нет. Чтобы проверить каждый лот, снимите «Быстрый поиск».',
     noCheaper: 'Дешевле этой цены лотов нет.', foundAll: n => `Найдены все: ${n}.`, pricier: 'Дальше только лоты дороже вашей цены.',
     allPages: 'Проверены все страницы.', allPagesOf: (h, e) => `Проверены все страницы. Найдено ${h} из ${e}: остальные могли купить или сдвинуть во время поиска.`,
-    allPatterns: 'Все указанные паттерны проверены.',
+    allPatterns: 'Всё указанное проверено.',
     requests: (n, r) => ` Запросов к Steam: ${n}${r ? `, пауз: ${r}` : ''}.`,
     from: p => `от ${p}`, seen: p => `видели за ${p}`, none: 'нет', unchecked: 'не проверен',
     chipTip: 'Просмотрены не все лоты дешевле, минимальная цена может быть ниже. Чтобы узнать её, выберите этот стиль и запустите поиск.',
     found: (n, p, sure) => `Найдено: ${n}, самый дешёвый${sure ? '' : ' из найденных'} ${p}`, notFound: 'Подходящих лотов пока нет', pickAbove: 'Выберите стили выше',
     openLot: 'Открыть лот', first: n => `Показаны первые ${n}.`, pattern: 'Паттерн',
     presetTop: 'топ blue gem', presetNext: 'второй уровень', presetBest: 'лучший blue gem', presetNice: 'красивые номера',
+    floatLow: 'почти без износа', floatHigh: 'максимальный износ', floatSame: 'повторы 0.111–0.999', floatSameLow: 'повторы 0.0111–0.0999', floatRow: 'по порядку',
   },
   en: {
     title: 'Steam rare item finder', find: 'Find item', which: 'Which listings to show',
@@ -171,7 +176,8 @@ const TEXT = {
     placeholder570: 'Item name or market link', placeholder730: 'For example, AK-47 Case Hardened',
     item: 'Item', patterns: 'Pattern numbers separated by commas, ranges allowed',
     patternsHint: 'Pattern numbers differ per weapon: 661 is prized on the AK-47 but ordinary on another skin. There are 1001 of them: 0 to 1000.',
-    maxPrice: 'Price up to, $', maxFloat: 'Float up to', any: 'any', stopAfter: 'Stop after', finds: 'finds', all: 'all',
+    maxPrice: 'Price up to, $', floats: 'Wear (float): first digits or a range',
+    floatsHint: '0.777 finds everything that starts with 0.777. Fill in only the pattern, only the wear, or both: then a listing must match both.', any: 'any', stopAfter: 'Stop after', finds: 'finds', all: 'all',
     fast: 'Fast search', fastWhat: 'What fast search does', progress: 'Search progress',
     fastTip: [['First works out which prices have listings with unlocked styles, then checks those first.'],
       ['Pros:', 'several times fewer requests when matching listings are rare', 'shows how many listings there are to find', 'tells you right away if there are none'],
@@ -187,21 +193,22 @@ const TEXT = {
     fastProgress: (n, of, r) => `Fast search: found ${n} of ${of}. Requests: ${r}`,
     pages: (n, of, min) => `Pages checked: ${n} of ${of}. Up to ${min} min left`,
     restPages: (h, e, n, of, min) => `Found ${h} of ${e}, checking the remaining pages: ${n} of ${of}. Up to ${min} min left`,
-    csProgress: (n, of) => `Patterns and ranges checked: ${n} of ${of}`,
+    csProgress: (n, of) => `Values checked: ${n} of ${of}`,
     stopped: 'Stopped by you.', failed: e => `Search stopped. ${e}`,
     enough: n => `Search stopped: found ${n} or more new listings, as you asked. “Continue” finds the next ones. To search without stopping, clear the “Stop after” field.`,
-    noLots: 'No listings.', noStyles: 'This item has no styles.', noPatterns: 'This item has no patterns.',
-    needStyle: 'Choose styles above and press “Continue”.', needPattern: 'Enter pattern numbers from 0 to 1000, for example 661, 670 or 100-120.',
+    noLots: 'No listings.', noStyles: 'This item has no styles.', noPatterns: 'This item has no patterns or wear.',
+    needStyle: 'Choose styles above and press “Continue”.', needPattern: 'Fill in the pattern or the wear. Pattern: 0 to 1000, for example 661 or 100-120. Wear: 0 to 1, for example 0.777 or 0-0.001.',
     noneOpen: 'Steam reports no such listings right now. To check every listing, turn off “Fast search”.',
     noCheaper: 'No listings below this price.', foundAll: n => `Found all: ${n}.`, pricier: 'The rest cost more than your price.',
     allPages: 'All pages checked.', allPagesOf: (h, e) => `All pages checked. Found ${h} of ${e}: the rest may have been sold or moved during the search.`,
-    allPatterns: 'All the patterns you entered are checked.',
+    allPatterns: 'Everything you entered is checked.',
     requests: (n, r) => ` Requests to Steam: ${n}${r ? `, pauses: ${r}` : ''}.`,
     from: p => `from ${p}`, seen: p => `seen at ${p}`, none: 'none', unchecked: 'not checked',
     chipTip: 'Not all cheaper listings have been viewed, so the lowest price may be lower. To find it, select this style and run the search.',
     found: (n, p, sure) => `Found: ${n}, cheapest${sure ? '' : ' so far'} ${p}`, notFound: 'No matching listings yet', pickAbove: 'Choose styles above',
     openLot: 'Open listing', first: n => `Showing the first ${n}.`, pattern: 'Pattern',
     presetTop: 'top blue gems', presetNext: 'second tier', presetBest: 'best blue gem', presetNice: 'repeated digits',
+    floatLow: 'almost no wear', floatHigh: 'maximum wear', floatSame: 'repeats 0.111–0.999', floatSameLow: 'repeats 0.0111–0.0999', floatRow: 'sequences',
   },
 };
 // Номера паттернов: csgoskins.gg (AK-47, Five-SeveN), hotspawn.com (Karambit).
@@ -211,6 +218,13 @@ const PRESETS = [
   ['Five-SeveN | Case Hardened', 'presetTop', '278, 690, 868, 363, 670, 768'],
   ['Karambit | Case Hardened', 'presetBest', '387'],
   ['', 'presetNice', '111, 222, 333, 444, 555, 666, 777, 888, 999'], // для любого скина
+];
+const digits = '123456789';
+const FLOAT_PRESETS = [
+  ['floatLow', '0-0.001'], ['floatHigh', '0.99-1'],
+  ['floatSame', [...digits].map(d => '0.' + d.repeat(3)).join(', ')],
+  ['floatSameLow', [...digits].map(d => '0.0' + d.repeat(3)).join(', ')],
+  ['floatRow', '0.012, 0.123, 0.234, 0.345, 0.456, 0.567, 0.678, 0.789'],
 ];
 const store = { get: k => { try { return localStorage[k]; } catch { } }, set: (k, v) => { try { localStorage[k] = v; } catch { } } };
 let lang = store.get('lang') || (/^(ru|uk|be|kk)/.test(navigator.language) ? 'ru' : 'en');
@@ -285,7 +299,7 @@ function choose({ id, name }) {
   S = { app: game, id, name, styles: [], picked: new Set(), running: false, resting: false, nextAt: 0, ...fresh() };
   $('title').textContent = name;
   $('go').disabled = false;
-  $('patterns').value = $('float').value = '';
+  $('patterns').value = $('floats').value = '';
   $('scan').hidden = false; $('results').hidden = true;
   $('bar').value = 0; say('status');
   render();
@@ -294,10 +308,9 @@ function choose({ id, name }) {
 // ---------- Фильтры ----------
 const mode = () => document.querySelector('[name=mode]:checked').value;
 const maxCents = () => $('max').value === '' ? Infinity : Math.round(+$('max').value * 100);
-const maxFloat = () => $('float').value === '' ? Infinity : +$('float').value;
 const limit = () => +$('limit').value || Infinity;
 
-// '661, 100-120' → [[100, 120], [661, 661]]; null, если написано непонятно.
+// '661, 100-120' → [[100, 120], [661, 661]]; [] для пустого поля, null, если написано непонятно.
 function patternRanges() {
   const parts = $('patterns').value.replace(/\s*[-–]\s*/g, '-').split(/[\s,;]+/).filter(Boolean), out = [];
   for (const p of parts) {
@@ -313,20 +326,46 @@ function patternRanges() {
     const last = merged.at(-1);
     if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b); else merged.push([a, b]);
   }
-  return merged.length ? merged : null;
+  return merged;
+}
+
+// '0.777, 0-0.001' → [[0.777, 0.778], [0, 0.001]]. Дробь можно писать и с запятой: 0,777.
+function floatRanges() {
+  const parts = $('floats').value.replace(/(^|[\s;,–-])([01]),(?=\d)/g, '$1$2.').replace(/\s*[-–]\s*/g, '-').split(/[\s,;]+/).filter(Boolean), out = [];
+  for (const p of parts) {
+    const m = p.match(/^([01](?:\.\d+)?)(?:-([01](?:\.\d+)?))?$/);
+    if (!m) return null;
+    const a = +m[1], places = m[1].split('.')[1]?.length ?? 0;
+    const b = m[2] !== undefined ? +m[2] : +(a + 10 ** -places).toFixed(places);
+    if (a > b || a > 1 || (m[2] !== undefined && b > 1)) return null;
+    // Steam показывает 9 знаков с округлением, поэтому полное число ищем с запасом в обе стороны.
+    out.push([places >= 8 && m[2] === undefined ? Math.max(0, a - 10 ** -places) : a, Math.min(b, 1)]);
+  }
+  return out;
+}
+
+const FLOAT_PAD = 0.000001; // узкий диапазон Steam может потерять из-за округления; лишнее отсеет matcher
+
+// Что спросить у Steam по очереди. Второе поле, если заполнено, проверяется уже у найденных лотов.
+function csJobs() {
+  const patterns = patternRanges(), floats = floatRanges();
+  if (!patterns || !floats || !(patterns.length + floats.length)) return null;
+  if (patterns.length && (!floats.length || patterns.length <= floats.length)) return patterns.map(([a, b]) => ({ key: `p${a}-${b}`, params: { from: a, to: b } }));
+  return floats.map(([a, b]) => ({ key: `f${a}-${b}`, params: { ffrom: Math.max(0, a - FLOAT_PAD).toFixed(9), fto: Math.min(1, b + FLOAT_PAD).toFixed(9) } }));
 }
 
 function matcher() {
   const cents = maxCents();
   if (S.app === 730) {
-    const ranges = patternRanges() ?? [], float = maxFloat();
-    return l => l.cents <= cents && l.pattern !== null && ranges.some(([a, b]) => l.pattern >= a && l.pattern <= b) && (float === Infinity || l.float <= float);
+    const patterns = patternRanges(), floats = floatRanges(), ready = csJobs() !== null;
+    const inside = (list, x) => !list.length || (x != null && list.some(([a, b]) => x >= a && x <= b));
+    return l => ready && l.cents <= cents && inside(patterns, l.pattern) && inside(floats, l.float);
   }
   if (mode() === 'all') return l => l.cents <= cents && l.styles.length > 0 && l.styles.every(s => s.open);
   return l => l.cents <= cents && S.picked.size > 0 && [...S.picked].every(n => l.styles.some(s => s.name === n && s.open));
 }
 const found = () => [...S.lots.values()].filter(matcher()).sort((a, b) => a.cents - b.cents);
-const doneKey = () => S.app === 730 ? [JSON.stringify(patternRanges()), $('max').value].join('|') : [mode(), ...S.picked, $('max').value].join('|');
+const doneKey = () => S.app === 730 ? [JSON.stringify([patternRanges(), floatRanges()]), $('max').value].join('|') : [mode(), ...S.picked, $('max').value].join('|');
 const isDone = () => S.doneKey === '*' || S.doneKey === doneKey();
 
 // До какой цены просмотрены все страницы подряд. Только до неё «от $X» — настоящий минимум.
@@ -340,32 +379,34 @@ function checkedUpTo() {
 function render() {
   const cs = game === 730;
   $('dota').hidden = $('fastBox').hidden = cs;
-  $('cs').hidden = $('floatBox').hidden = !cs;
+  $('cs').hidden = !cs;
   if (!S) return;
   $('scan').className = 'card ' + (S.resting ? 'resting' : S.running ? 'running' : '');
   $('go').textContent = t(S.resting ? 'cancel' : S.running ? 'stop' : isDone() ? 'again' : S.pages.size ? 'resume' : 'start');
-  for (const id of ['filters', 'max', 'fast', 'float']) $(id).disabled = S.running;
+  for (const id of ['filters', 'max', 'fast']) $(id).disabled = S.running;
   const sure = checkedUpTo();
   if (cs) {
-    $('presets').replaceChildren(...PRESETS.filter(p => S.name.endsWith(p[0])).map(([, label, list]) => {
-      const b = el('button', `${t(label)}: ${list}`); b.type = 'button';
-      b.setAttribute('aria-pressed', $('patterns').value === list);
-      b.onclick = () => { $('patterns').value = list; render(); };
+    const preset = (field, label, list, text) => {
+      const b = el('button', text), on = $(field).value === list; b.type = 'button'; b.title = list;
+      b.setAttribute('aria-pressed', on);
+      b.onclick = () => { $(field).value = on ? '' : list; render(); };
       return b;
-    }));
+    };
+    $('presets').replaceChildren(...PRESETS.filter(p => S.name.endsWith(p[0])).map(([, label, list]) => preset('patterns', label, list, `${t(label)}: ${list}`)));
+    $('floatPresets').replaceChildren(...FLOAT_PRESETS.map(([label, list]) => preset('floats', label, list, t(label))));
   } else renderChips(sure);
   if (!S.lots.size) return;
   const lots = found();
-  const ranges = cs && patternRanges();
-  const certain = isDone() || lots[0]?.cents <= sure || (ranges && ranges.every(r => S.ranges.has(r.join('-'))));
+  const jobs = cs && csJobs();
+  const certain = isDone() || lots[0]?.cents <= sure || (jobs && jobs.every(j => S.ranges.has(j.key)));
   $('results').hidden = false;
   $('count').textContent = lots.length ? t('found', lots.length, lots[0].price, certain)
     : t(!cs && mode() === 'pick' && !S.picked.size ? 'pickAbove' : 'notFound');
   $('list').replaceChildren(...lots.slice(0, SHOW).map(lot => {
     const row = el('div', '', 'lot'), info = el('div', '', 'info'), a = el('a', t('openLot'));
     if (cs) {
-      info.append(el('div', `${t('pattern')} ${lot.pattern}`, 'open'),
-        el('div', [lot.name, lot.float != null && 'float ' + lot.float.toFixed(4)].filter(Boolean).join(' · '), 'dim'));
+      info.append(el('div', [lot.pattern != null && `${t('pattern')} ${lot.pattern}`, lot.float != null && `float ${lot.float.toFixed(9)}`].filter(Boolean).join(' · '), 'open'),
+        el('div', [lot.name].filter(Boolean).join(' · '), 'dim'));
     } else lot.styles.forEach((s, i) => info.append(i ? ', ' : '', el('span', s.name, s.open ? 'open' : 'locked')));
     a.href = lot.url; a.target = '_blank'; a.rel = 'noopener';
     row.append(icon(lot.icon), el('div', lot.price, 'price'), info, a);
@@ -399,7 +440,7 @@ function translate() {
   document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === lang));
   document.querySelectorAll('[data-game]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.game === game));
   $('q').placeholder = t('placeholder' + game); $('q').setAttribute('aria-label', t('item'));
-  $('max').placeholder = $('float').placeholder = t('any'); $('limit').placeholder = t('all');
+  $('max').placeholder = t('any'); $('limit').placeholder = t('all');
   $('fastTip').replaceChildren(...t('fastTip').flatMap(([head, ...list]) => {
     const p = el('p', head); if (!list.length) return [p];
     p.style.margin = '0'; const ul = el('ul'); ul.append(...list.map(x => el('li', x))); return [p, ul];
@@ -474,23 +515,21 @@ async function loadPage(s, start) {
 
 const progress = (value, max) => { $('bar').max = max || 1; $('bar').value = value; };
 
-// ---------- CS2: Steam сам отбирает лоты по номеру паттерна ----------
+// ---------- CS2: Steam сам отбирает лоты по номеру паттерна или износу ----------
 async function patternScan(s, enough) {
-  const ranges = patternRanges();
-  if (!ranges) return () => t('needPattern');
-  if ([...s.lots.values()].every(l => l.pattern === null)) return () => t('noPatterns');
-  if (ranges.length >= Math.ceil(s.total / STEP)) return pageScan(s, enough); // листать всё дешевле, чем спрашивать каждый номер
-  const jobs = ranges.map(r => ({ r, key: r.join('-') }));
+  const jobs = csJobs();
+  if ([...s.lots.values()].every(l => l.pattern == null && l.float == null)) return () => t('noPatterns');
+  if (jobs.length >= Math.ceil(s.total / STEP)) return pageScan(s, enough); // листать всё дешевле, чем спрашивать каждое значение
   const state = j => s.ranges.get(j.key);
   const over = j => { const x = state(j); return x && (x.next >= x.total || x.cents > maxCents()); };
   const show = () => { progress(jobs.filter(over).length, jobs.length); say('status', () => t('csProgress', jobs.filter(over).length, jobs.length)); };
   show();
-  // Сначала самые дешёвые лоты каждого паттерна, потом остальные: так минимум известен раньше всего.
+  // Сначала самые дешёвые лоты каждого значения, потом остальные: так минимум известен раньше всего.
   for (let round = 0; jobs.some(j => !over(j)); round++) {
     for (const j of jobs) {
       if (over(j) || (state(j)?.next ?? 0) > round * STEP) continue;
       const start = state(j)?.next ?? 0;
-      const page = await ask(s, '/api/page', { start, from: j.r[0], to: j.r[1] });
+      const page = await ask(s, '/api/page', { start, ...j.params });
       keep(s, page);
       s.ranges.set(j.key, { next: page.lots.length ? start + STEP : Infinity, total: page.total, cents: page.lots.at(-1)?.cents ?? 0 });
       render(); show();
@@ -603,7 +642,7 @@ async function pageScan(s, enough) {
 }
 
 async function run(s, enough) {
-  if (s.app === 730 && !patternRanges()) return () => t('needPattern');
+  if (s.app === 730 && !csJobs()) return () => t('needPattern');
   await loadPage(s, 0);
   if (!s.lots.size) return () => t('noLots');
   if (s.app === 730) return patternScan(s, enough);
@@ -633,7 +672,7 @@ async function scan() {
 }
 
 $('go').onclick = () => { if (S.running) { S.running = false; $('go').disabled = true; } else scan(); };
-document.querySelectorAll('[name=mode], #max, #float, #patterns').forEach(i => i.addEventListener('input', () => S && render()));
+document.querySelectorAll('[name=mode], #max, #floats, #patterns').forEach(i => i.addEventListener('input', () => S && render()));
 document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => { lang = b.dataset.lang; store.set('lang', lang); translate(); });
 document.querySelectorAll('[data-game]').forEach(b => b.onclick = () => { if (+b.dataset.game !== game) setGame(+b.dataset.game); });
 translate();

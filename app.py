@@ -102,10 +102,11 @@ def load_book(app, item):
     return sorted(zip(flat[::2], flat[1::2]))
 
 
-def load_page(app, item, start, find="", patterns=None):
+def load_page(app, item, start, find="", patterns=None, floats=None):
     """20 лотов с позиции start.
 
-    find оставляет лоты, в описании которых есть эти слова; patterns = (от, до) оставляет номера паттернов CS2.
+    find оставляет лоты, в описании которых есть эти слова; patterns и floats = (от, до) оставляют
+    номера паттернов и износ CS2.
     """
     query = {"appid": app, "strItemName": item, "start": start,
              "filters": {}, "accessoryFilters": {}, "propertyFilters": {}}
@@ -114,6 +115,9 @@ def load_page(app, item, start, find="", patterns=None):
     if patterns:
         query["propertyFilters"][PATTERN] = {
             "property_id": PATTERN, "int_min": str(patterns[0]), "int_max": str(patterns[1])}
+    if floats:
+        query["propertyFilters"][FLOAT] = {
+            "property_id": FLOAT, "float_min": floats[0], "float_max": floats[1]}
     data = steam_query("QueryListingsForItem", query)
     base = f"https://steamcommunity.com/market/listings/{app}/{urllib.parse.quote(item, safe='')}"
     lots = []
@@ -158,8 +162,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(200, load_book(game(args), args["item"]))
             if url.path == "/api/page":
                 patterns = (int(args["from"]), int(args["to"])) if "from" in args else None
+                floats = (float(args["ffrom"]), float(args["fto"])) if "ffrom" in args else None
                 return self.reply_json(200, load_page(
-                    game(args), args["item"], int(args.get("start", 0)), args.get("find", ""), patterns))
+                    game(args), args["item"], int(args.get("start", 0)), args.get("find", ""), patterns, floats))
             self.reply_json(404, {"error": "bad", "detail": url.path})
         except SteamError as e:
             self.reply_json(429 if e.code == "limited" else 502, {"error": e.code, "detail": str(e)})
