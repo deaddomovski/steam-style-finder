@@ -33,9 +33,10 @@ jobs:
           try {
             $page = Invoke-WebRequest http://127.0.0.1:8570/ -MaximumRetryCount 15 -RetryIntervalSec 2
             if ($page.Content -notmatch "Steam Style Finder") { throw "Unexpected page" }
-            # Ошибка 400 на пустой запрос значит, что отвечает и программа, а не только страница
-            $api = Invoke-WebRequest http://127.0.0.1:8570/api/search -SkipHttpErrorCheck
-            if ($api.StatusCode -ne 400) { throw "API returned $($api.StatusCode)" }
+            # Отказ Steam (limited, busy) допустим, но связь с ним должна быть
+            $api = Invoke-WebRequest "http://127.0.0.1:8570/api/search?app=730&q=Falak" -SkipHttpErrorCheck
+            Write-Host $api.StatusCode $api.Content
+            if ($api.StatusCode -notin 200, 429, 502 -or $api.Content -match '"error": "network"') { throw "No connection to Steam" }
           } finally {
             Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
           }
