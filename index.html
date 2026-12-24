@@ -141,7 +141,7 @@ const TEXT = {
     fast: 'Быстрый поиск', fastWhat: 'Что делает быстрый поиск', progress: 'Ход поиска',
     fastTip: [['Сначала узнаёт, на каких ценах есть лоты с открытыми стилями, и проверяет их первыми.'],
       ['Плюсы:', 'в несколько раз меньше запросов, если нужных лотов мало', 'видно, сколько лотов нужно найти', 'сразу понятно, если таких лотов нет'],
-      ['Минусы:', 'подсчёт Steam ошибается на 1–2 лота, поэтому уверенность в самой низкой цене будет после надписи «Найдены все»', 'если открытых лотов много и они дешёвые, обычный поиск не медленнее']],
+      ['Минусы:', 'подсчёт Steam ошибается на 1–2 лота, поэтому уверенность в самой низкой цене будет после надписи «Найдены все»', 'если подходит больше четверти лотов, выгоды нет: программа сама перейдёт к обычному поиску']],
     start: 'Начать', stop: 'Остановить', cancel: 'Остановить совсем', resume: 'Продолжить', again: 'Проверить заново',
     searching: 'Ищу предмет…', choose: 'Выберите предмет:', nothing: 'Ничего не нашлось. Проверьте написание или попробуйте только название скина, без оружия.',
     badLink: 'Не удалось прочитать ссылку.', itemInfo: i => `${i.count} шт. от ${i.price}`,
@@ -181,7 +181,7 @@ const TEXT = {
     fast: 'Fast search', fastWhat: 'What fast search does', progress: 'Search progress',
     fastTip: [['First works out which prices have listings with unlocked styles, then checks those first.'],
       ['Pros:', 'several times fewer requests when matching listings are rare', 'shows how many listings there are to find', 'tells you right away if there are none'],
-      ['Cons:', 'Steam’s counts can be off by 1–2 listings, so the lowest price is certain only once it says “Found all”', 'if unlocked listings are common and cheap, the normal search is just as quick']],
+      ['Cons:', 'Steam’s counts can be off by 1–2 listings, so the lowest price is certain only once it says “Found all”', 'if over a quarter of listings match there is no gain, so the program switches to the normal search by itself']],
     start: 'Start', stop: 'Stop', cancel: 'Stop completely', resume: 'Continue', again: 'Check again',
     searching: 'Looking for the item…', choose: 'Choose an item:', nothing: 'Nothing found. Check the spelling or try the English name.',
     badLink: 'Could not read the link.', itemInfo: i => `${i.count} from ${i.price}`,
@@ -244,6 +244,7 @@ const RETRY_BUSY = [1500, 3000, 6000, 10000]; // повторы, если Steam 
 const REST = 300000;         // отдых; если после прошлого прошло мало запросов, то вдвое дольше
 const REST_USEFUL = 5;       // столько удачных запросов считаем нормальным результатом отдыха
 const MAX_RESTS = 6;         // столько отдыхов подряд без единого ответа, и поиск останавливается
+const COMMON = 0.25;         // доля подходящих лотов, при которой быстрый поиск уже не выгоден
 const STOP = new Error('stop');
 
 let S = null;                // состояние текущего предмета
@@ -564,6 +565,7 @@ async function fastScan(s, enough) {
   const f = s.fast;
   if (hits(f) > f.expect || (!f.locked && hits(f) < s.lots.size)) { s.fast = null; return null; } // подсчёту верить нельзя
   if (!f.expect) { s.doneKey = doneKey(); return () => t('noneOpen'); }
+  if (f.expect > s.total * COMMON) return null; // таких лотов много: листать подряд быстрее, чем считать
 
   const complete = () => hits(f) >= f.expect;
   const show = () => {
