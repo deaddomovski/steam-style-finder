@@ -31,7 +31,10 @@ jobs:
         run: |
           $app = Start-Process dist/SteamStyleFinder.exe -ArgumentList "--no-browser" -PassThru
           try {
-            $page = Invoke-WebRequest http://127.0.0.1:8570/ -MaximumRetryCount 15 -RetryIntervalSec 2
+            # Файл распаковывается не сразу, поэтому ждём до 30 секунд
+            for ($i = 0; -not $page -and $i -lt 30; $i++) {
+              try { $page = Invoke-WebRequest http://127.0.0.1:8570/ } catch { Start-Sleep 1 }
+            }
             if ($page.Content -notmatch "Steam Style Finder") { throw "Unexpected page" }
             # Отказ Steam (limited, busy) допустим, но связь с ним должна быть
             $api = Invoke-WebRequest "http://127.0.0.1:8570/api/search?app=730&q=Falak" -SkipHttpErrorCheck
