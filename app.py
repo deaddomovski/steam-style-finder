@@ -252,14 +252,17 @@ class Server(ThreadingHTTPServer):
 def main():
     address = f"http://127.0.0.1:{PORT}"
     show = "--no-browser" not in sys.argv
+    sys.stdout.reconfigure(errors="replace")  # не падать, если вывод не умеет кириллицу
     try:
         server = Server(("127.0.0.1", PORT), Handler)
     except OSError:
-        print(f"Порт {PORT} занят: скорее всего, программа уже запущена. Адрес: {address}")
+        print(f"Порт {PORT} занят: скорее всего, программа уже запущена. Адрес: {address}\n"
+              f"Port {PORT} is busy, the program is probably already running.")
         if show:
             webbrowser.open(address)
         return
-    print(f"Программа работает: {address}\nЧтобы закрыть её, закройте это окно.")
+    print(f"Программа работает: {address}\nЧтобы закрыть её, закройте это окно.\n\n"
+          f"Running at {address}\nClose this window to quit.", flush=True)
     if show:
         webbrowser.open(address)
     try:
